@@ -203,3 +203,29 @@ cloud deploy. Never cut /ask, /extract, the evaluation table, the README.
 
 No real patient data, no authentication system, no medical advice, no production
 hardening. This is a portfolio prototype.
+
+## 13. Phase 9: Voice Front Desk
+
+A caller talks to an AI receptionist in the browser (WebRTC, no real phone
+line). The agent checks doctor availability, books and cancels appointments,
+and answers hospital policy questions through the existing `/ask` RAG
+(`parent_child` mode) with sources.
+
+- New Postgres tables: `doctors`, `slots`, `appointments`, `voice_calls`
+  (metadata only, no transcripts).
+- New backend endpoints for doctors, slots, appointments and call stats.
+  Write endpoints need the `X-Service-Token` header.
+- New `voice` service (Pipecat, port 7860): VAD, STT, Gemini with tools, TTS.
+- Six tools: `set_caller_phone`, `confirm_caller_phone`,
+  `check_doctor_availability`, `book_appointment`, `cancel_appointment`,
+  `ask_hospital_policy`. Book and cancel refuse in code until the phone
+  number is read back and confirmed.
+- New "Voice Desk" screen: phone-style call UI, live transcript, doctors and
+  slots, appointments that update live.
+- Privacy: synthetic data only, phone numbers masked on the dashboard,
+  no audio or transcript stored on the server.
+- Out of scope: Twilio/SIP, login or OTP, languages other than English,
+  a separate reschedule tool.
+
+Details: `docs/PHASE9_PLAN.txt`. Exact API, tool and event contract:
+`docs/phase9_contract.md`.
