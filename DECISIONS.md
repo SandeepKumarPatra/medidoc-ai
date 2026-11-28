@@ -200,3 +200,10 @@ This document tracks key architectural decisions, rationale, and documented trad
 - **Call rules without audio:** idle (20 s prompt, then end), max call length, the call log and the outcome rule live in `CallController` and `CallSession`, so they are unit-tested without Pipecat, audio or real APIs. The call log stores metadata only (turns, tool counts, outcome, average TTFB); the text eval and logs never keep transcripts or phone numbers.
 - **Frontend:** `@pipecat-ai/client-js` 1.18.0 and `@pipecat-ai/small-webrtc-transport` 1.11.4 are pinned exactly. All call-message parsing is in `parseMessages.js`. Transcripts come only from `onUserInput` and `onBotOutput` (RTVI `user-input` and `bot-output`), taking sentence-level `spoken_status: "new"` bot messages only, so no line can appear twice. The transcript lives in React state only and the tables show `phone_masked` only.
 - **Frontend dev tools and shell:** the dev-only mock call feeds the same parser as a real call and is dropped from production builds (dynamic import behind `import.meta.env.DEV`). Ring and end tones are Web Audio oscillators, with no audio files. Below 768px the sidebar is hidden and opened from a top bar; desktop is unchanged.
+
+---
+
+## Decision 018: Phase 9 Step 4 Windows Local Integration Preparation
+
+- **What was built:** Added idempotent non-fatal appointments seeding to FastAPI `lifespan` startup in `backend/app/main.py`, added `.gitattributes` enforcing LF line endings for `*.sh` and `Dockerfile`, fixed `tomorrow1030Ist()` in `frontend/src/components/voice/mockCall.js` so the booking card matches the spoken `10:30 AM` IST slot, and added `docs/RUN_LOCAL_WINDOWS.md` for running Postgres+Backend in Docker with Voice on the Windows host (`port 7860`) and Frontend via Vite (`port 5173`).
+- **Why this design:** Automatic startup seeding guarantees fresh Docker containers immediately have doctors and future slots without manual CLI steps while surviving transient DB errors; keeping the Voice service on the Windows host avoids Docker Desktop WebRTC UDP/ICE issues; and `.gitattributes` prevents CRLF script/image failures across Windows/Linux builds.

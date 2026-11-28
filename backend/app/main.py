@@ -284,6 +284,15 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Could not auto-initialize DB on startup (%s); will retry on request.", exc)
 
+    try:
+        from backend.app.appointments.seed import seed as seed_appointments
+        from backend.app.db import session as db_session
+
+        with db_session.SessionLocal() as seed_db:
+            seed_appointments(seed_db)
+    except Exception as exc:
+        logger.error("Could not seed appointments on startup: %s", exc)
+
     # Warm up embedding model, reranker, and Docling converter once at API startup
     try:
         logger.info("Warming up embedding model, cross-encoder reranker, and Docling parser...")

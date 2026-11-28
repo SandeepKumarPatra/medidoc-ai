@@ -5,7 +5,14 @@
  * Synthetic text only.
  */
 
-const tomorrow = () => new Date(Date.now() + 86400000).toISOString();
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+const tomorrow1030Ist = () => {
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  return new Date(
+    Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() + 1, 5, 0, 0, 0)
+  ).toISOString();
+};
 
 const server = (event, payload) => ['serverMessage', { event, payload }];
 const user = (text, final) => ['userInput', { text, input_type: 'transcription', final }];
@@ -37,7 +44,7 @@ export function runMockCall(feed) {
         appointment_id: 0,
         doctor_name: 'Dr. Vikram Nair',
         speciality: 'Cardiology',
-        start_time: tomorrow(),
+        start_time: tomorrow1030Ist(),
       }),
     ],
     ...bot('Done. Your appointment is booked.', 3).map((m, i) => [7200 + i * 100, ...m]),

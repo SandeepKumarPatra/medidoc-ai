@@ -501,3 +501,38 @@ def test_voice_call_errors(client):
     client.post("/voice/calls", json=body, headers=HEADERS)
     bad = {**patch_body, "outcome": "great"}
     assert client.patch(f"/voice/calls/{cid}", json=bad, headers=HEADERS).status_code == 422
+
+
+def test_startup_seeds_appointments_and_survives_error(db, monkeypatch, caplog):
+    import asyncio
+    from backend.app import main as main_module
+
+    class _DummyEmbedder:
+        def embed_query(self, _q):
+            return []
+
+    class _DummyReranker:
+        def predict(self, *_args, **_kwargs):
+            return []
+
+    monkeypatch.setattr(main_module, "init_db", lambda: None)
+    monkeypatch.setattr(main_module, "get_embedder", lambda: _DummyEmbedder())
+    monkeypatch.setattr(main_module, "get_cross_encoder", lambda: _DummyReranker())
+    monkeypatch.setattr(main_module, "get_document_converter", lambda: None)
+
+    async def _run_lifespan():
+        async with main_module.lifespan(main_module.app):
+            pass
+
+    asyncio.run(_run_lifespan())
+
+    docs, slots, appts = _counts(db)
+    assert docs == 6 and slots > 0 and appts > 0
+
+    def _boom(_db):
+        raise RuntimeError("seed failure")
+
+    monkeypatch.setattr(seed_module, "seed", _boom)
+    with caplog.at_level("ERROR"):
+        asyncio.run(_run_lifespan())
+    assert any("Could not seed appointments on startup" in rec.message for rec in caplog.records)
