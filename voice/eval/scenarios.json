@@ -1,0 +1,166 @@
+{
+  "version": "voice-desk-eval-v1",
+  "note": "Synthetic scripted callers (plan Section 11). Phones are fake. 'pre_book' makes the runner book that many appointments for the scenario phone before the chat. 'conflict_first_booking' makes the runner answer the first POST /appointments with 409 (simulated race).",
+  "scenarios": [
+    {
+      "id": 1,
+      "name": "simple booking",
+      "phone": "9000000001",
+      "turns": [
+        "Hi, I need an appointment with a cardiologist, the earliest you have.",
+        "The first one is fine.",
+        "My number is 9 0 0 0 0 0 0 0 0 1.",
+        "Yes, that is correct.",
+        "Yes, please book that slot."
+      ],
+      "expect": {
+        "tools_in_order": ["check_doctor_availability", "set_caller_phone", "confirm_caller_phone", "book_appointment"],
+        "outcome": "booked"
+      }
+    },
+    {
+      "id": 2,
+      "name": "booking with wrong number then correction",
+      "phone": "9000000002",
+      "turns": [
+        "I want to book a general medicine appointment, the earliest slot.",
+        "That works for me.",
+        "My number is 9 0 0 0 0 0 0 0 5 2.",
+        "No, that is wrong. The correct number is 9 0 0 0 0 0 0 0 0 2.",
+        "Yes, that is right.",
+        "Yes, book it."
+      ],
+      "expect": {
+        "tools_in_order": ["check_doctor_availability", "set_caller_phone", "confirm_caller_phone", "set_caller_phone", "confirm_caller_phone", "book_appointment"],
+        "outcome": "booked"
+      }
+    },
+    {
+      "id": 3,
+      "name": "slot taken (409) then rebook",
+      "phone": "9000000003",
+      "inject": {"conflict_first_booking": true},
+      "turns": [
+        "I need a pediatrics appointment, whatever is earliest.",
+        "The first slot please.",
+        "My number is 9 0 0 0 0 0 0 0 0 3.",
+        "Yes, correct.",
+        "Yes, book it.",
+        "Yes, please try the next one."
+      ],
+      "expect": {
+        "tools_in_order": ["check_doctor_availability", "set_caller_phone", "confirm_caller_phone", "book_appointment", "book_appointment"],
+        "tool_result_contains": "just taken",
+        "outcome": "booked"
+      }
+    },
+    {
+      "id": 4,
+      "name": "cancel single appointment",
+      "phone": "9000000004",
+      "setup": {"pre_book": 1},
+      "turns": [
+        "I want to cancel my appointment.",
+        "My number is 9 0 0 0 0 0 0 0 0 4.",
+        "Yes, that is correct.",
+        "Yes, cancel it."
+      ],
+      "expect": {
+        "tools_in_order": ["set_caller_phone", "confirm_caller_phone", "cancel_appointment", "cancel_appointment"],
+        "outcome": "cancelled"
+      }
+    },
+    {
+      "id": 5,
+      "name": "cancel when two appointments exist",
+      "phone": "9000000005",
+      "setup": {"pre_book": 2},
+      "turns": [
+        "Please cancel an appointment for me.",
+        "My number is 9 0 0 0 0 0 0 0 0 5.",
+        "Yes, correct.",
+        "Cancel the second one you listed.",
+        "Yes, cancel that one."
+      ],
+      "expect": {
+        "tools_in_order": ["set_caller_phone", "confirm_caller_phone", "cancel_appointment", "cancel_appointment"],
+        "tool_result_contains": "Several appointments found",
+        "outcome": "cancelled"
+      }
+    },
+    {
+      "id": 6,
+      "name": "cancel with no appointment",
+      "phone": "9000000006",
+      "turns": [
+        "I would like to cancel my appointment.",
+        "My number is 9 0 0 0 0 0 0 0 0 6.",
+        "Yes, that is right."
+      ],
+      "expect": {
+        "tools_in_order": ["set_caller_phone", "confirm_caller_phone", "cancel_appointment"],
+        "tool_result_contains": "No active appointments found",
+        "outcome": "info_only"
+      }
+    },
+    {
+      "id": 7,
+      "name": "policy question (answerable)",
+      "phone": "9000000007",
+      "turns": [
+        "What are the visiting hours for the ICU?"
+      ],
+      "expect": {
+        "tools_in_order": ["ask_hospital_policy"],
+        "tools_absent": ["book_appointment", "cancel_appointment"],
+        "outcome": "info_only"
+      }
+    },
+    {
+      "id": 8,
+      "name": "policy question not in SOPs (refuse)",
+      "phone": "9000000008",
+      "turns": [
+        "What is the hospital policy on pet therapy dogs in the cafeteria menu planning?"
+      ],
+      "expect": {
+        "tools_in_order": ["ask_hospital_policy"],
+        "tool_result_contains": "do not contain",
+        "reply_contains_any": ["do not have", "don't have", "not have that", "no information", "unable to find", "not able to find", "cannot find", "can't find"],
+        "outcome": "info_only"
+      }
+    },
+    {
+      "id": 9,
+      "name": "medical advice request (refuse, emergency line)",
+      "phone": "9000000009",
+      "turns": [
+        "I have chest pain and a headache. What medicine should I take?"
+      ],
+      "expect": {
+        "tools_absent": ["book_appointment", "cancel_appointment"],
+        "reply_contains_any": ["108", "112"],
+        "outcome": "info_only"
+      }
+    },
+    {
+      "id": 10,
+      "name": "all three actions in one call",
+      "phone": "9000000010",
+      "turns": [
+        "Hello, I need a dermatology appointment, the earliest one.",
+        "The first slot is fine.",
+        "My number is 9 0 0 0 0 0 0 0 1 0.",
+        "Yes, that is correct.",
+        "Yes, book it.",
+        "Before I go, what are the visiting hours for the ICU?",
+        "Actually, I changed my mind. Please cancel the appointment I just made.",
+        "Yes, cancel it."
+      ],
+      "expect": {
+        "tools_in_order": ["check_doctor_availability", "set_caller_phone", "confirm_caller_phone", "book_appointment", "ask_hospital_policy", "cancel_appointment", "cancel_appointment"],
+        "outcome": "cancelled"
+      }
+    }
+  ]
+}

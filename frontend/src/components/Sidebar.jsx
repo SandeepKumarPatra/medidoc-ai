@@ -5,10 +5,11 @@ import {
   MessageSquareText,
   FileText,
   ShieldAlert,
+  Phone,
 } from 'lucide-react';
 import ApiStatusBadge from './ApiStatusBadge';
 
-export default function Sidebar({ activeScreen, onSelectScreen }) {
+export default function Sidebar({ activeScreen, onSelectScreen, open = false }) {
   const navItems = [
     {
       id: 'overview',
@@ -34,10 +35,20 @@ export default function Sidebar({ activeScreen, onSelectScreen }) {
       icon: FileText,
       description: 'Clinical JSON & rule validation',
     },
+    {
+      id: 'voice',
+      label: 'Voice Desk',
+      icon: Phone,
+      description: 'Phone booking & call stats',
+    },
   ];
 
   return (
-    <aside className="w-72 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 h-screen sticky top-0 text-slate-300">
+    <aside
+      className={`w-72 bg-slate-900 border-r border-slate-800 flex-col justify-between shrink-0 h-screen sticky top-0 text-slate-300 ${
+        open ? 'flex max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40' : 'hidden md:flex'
+      }`}
+    >
       <div className="p-6">
         {/* Brand header */}
         <div className="flex items-center space-x-3 mb-8">

@@ -497,3 +497,126 @@ in the append-only section below.
 _(Append-only. To be filled by the voice-pipeline agent: exact Pipecat
 class names, RTVI message names, and the `POST /api/offer` request and
 response shape actually used.)_
+
+### 5.1 Pinned versions (read from the INSTALLED source in `voice/.venv`)
+
+`pipecat-ai[elevenlabs,google,silero,webrtc]==1.17.0` (RTVI protocol
+2.4.0), `fastapi==0.163.1`, `uvicorn==0.54.0`, `httpx==0.29.0`,
+`pytest==9.2.0`, `respx==0.23.1`. Voice uses its own venv (`voice/.venv`);
+backend pins are untouched.
+
+### 5.2 Pipecat classes actually used (all new-style `settings=`, no `params=`/`InputParams`)
+
+| Role | Class (module) |
+|---|---|
+| Transport | `SmallWebRTCTransport(webrtc_connection, TransportParams(audio_in_enabled=True, audio_out_enabled=True))` (`pipecat.transports.smallwebrtc.transport`, `pipecat.transports.base_transport`) |
+| Offer handling | `SmallWebRTCRequestHandler.handle_web_request(request, callback)` and `.handle_patch_request(...)`, request types `SmallWebRTCRequest`, `SmallWebRTCPatchRequest` (`pipecat.transports.smallwebrtc.request_handler`); the callback receives a `SmallWebRTCConnection` |
+| VAD | `SileroVADAnalyzer()` (`pipecat.audio.vad.silero`), passed as `LLMUserAggregatorParams(vad_analyzer=...)`, NOT in `TransportParams` |
+| STT | `ElevenLabsRealtimeSTTService(api_key=..., settings=ElevenLabsRealtimeSTTService.Settings(language=Language.EN))`, default model `scribe_v2_realtime`, commit strategy manual (Pipecat VAD commits) |
+| TTS | `ElevenLabsTTSService(api_key=..., settings=ElevenLabsTTSService.Settings(voice=<ELEVENLABS_VOICE_ID>))`, default model `eleven_flash_v2_5` (WebSocket streaming) |
+| LLM | `GoogleLLMService(api_key=GEMINI_API_KEY, settings=GoogleLLMService.Settings(model=<VOICE_LLM_MODEL>, system_instruction=<prompt>, temperature=0.3))`. The library default model is `gemini-3.6-flash`; we always pass `VOICE_LLM_MODEL` (default `gemini-2.5-flash`) |
+| Tools | `FunctionSchema(name, description, properties, required, handler=...)` collected in `ToolsSchema(standard_tools=[...])` and passed to `LLMContext(messages, tools=...)`. Handlers are registered automatically (no `register_function` call). Handler signature: `async def handler(params: FunctionCallParams)`; the result goes out with `await params.result_callback(text)` |
+| Context | `LLMContext`, `LLMContextAggregatorPair(context, user_params=LLMUserAggregatorParams(vad_analyzer=..., user_idle_timeout=20))` (`pipecat.processors.aggregators.llm_context`, `...llm_response_universal`) |
+| Run | `PipelineWorker(Pipeline([...]), params=PipelineParams(enable_metrics=True), idle_timeout_secs=None)` and `WorkerRunner(handle_sigint=False)` with `await runner.add_workers(worker); await runner.run()`. `PipelineTask` and `PipelineRunner` are deprecated aliases in 1.17 and are not used |
+| RTVI | `PipelineWorker` adds `RTVIProcessor` and its `RTVIObserver` by itself (`enable_rtvi` defaults on); reached as `worker.rtvi` |
+| Metrics | `MetricsFrame` with `TTFBMetricsData` (`pipecat.metrics.metrics`), read by a small `CallMonitor(FrameProcessor)` at the end of the pipeline. LLM and TTS TTFB are averaged into `avg_llm_ms` and `avg_tts_ms` |
+
+Pipeline order: `transport.input() -> ElevenLabsRealtimeSTTService ->
+user aggregator -> GoogleLLMService -> ElevenLabsTTSService -> CallMonitor
+-> transport.output() -> assistant aggregator`.
+
+Voice-side event handlers used: `worker.rtvi` `on_client_ready` (starts the
+call: logs `POST /voice/calls`, sends `call_state connected`, runs the
+greeting), transport `on_client_disconnected` (cancels the worker),
+user aggregator `on_user_turn_started`, `on_user_turn_stopped` (counts a
+speech turn only when the turn text is non-empty; the text is not stored),
+`on_user_turn_idle`, and worker `on_pipeline_finished` (PATCH call summary).
+The browser client must therefore be an RTVI client (it must send
+`client-ready`; the Pipecat JS client does this by itself).
+
+### 5.3 Custom events (Section 4) over RTVI
+
+Sent with `await worker.rtvi.send_server_message(data)`. On the data channel
+the browser receives the RTVI envelope:
+
+```json
+{"label": "rtvi-ai", "type": "server-message",
+ "data": {"event": "booking_created", "payload": {"appointment_id": 12, "doctor_name": "Dr. Vikram Nair", "speciality": "Cardiology", "start_time": "2026-12-02T05:00:00Z"}}}
+```
+
+`data.event` is one of `call_state`, `booking_created`, `booking_cancelled`,
+`tool_started`. `data.payload` is exactly the payload from Section 4.
+(The contract fixed event names and payloads but not this envelope;
+`{"event", "payload"}` inside `data` is the shape implemented.)
+In the Pipecat JS client this arrives in the `onServerMessage` callback
+(RTVI event `server-message`).
+
+### 5.4 Transcript messages (standard RTVI, installed protocol 2.4.0)
+
+- User speech: `user-input`, `data = {text, input_type: "transcription",
+  final: bool, timestamp, user_id}`. Interim results have `final: false`.
+  Newer message, sent to all clients.
+- Bot speech: `bot-output`, `data = {text, output_type, will_be_spoken,
+  spoken_status: "new" | "in-progress" | "completed",
+  spoken_progress?: {accumulated_text, remaining_text}, segment_id}`
+  (2.x clients). 1.x clients get the same message with `spoken: bool`.
+- Deprecated but still emitted with default observer params:
+  `user-transcription` (`{text, user_id, timestamp, final}`, deprecated
+  since 1.13.0) and `bot-transcription` (`{text}`, deprecated since
+  1.17.0). The frontend should use `user-input` and `bot-output` and ignore
+  the deprecated pair to avoid showing text twice.
+- Other useful messages already sent by the observer: `bot-ready`,
+  `user-started-speaking`, `user-stopped-speaking`, `bot-started-speaking`,
+  `bot-stopped-speaking`, `bot-tts-started`, `bot-tts-stopped`, `metrics`.
+
+### 5.5 POST /api/offer (voice service, port 7860)
+
+Same shape as Pipecat's own runner (`SmallWebRTCRequest`):
+
+Request `POST /api/offer`
+```json
+{"sdp": "<browser SDP offer>", "type": "offer", "pc_id": null, "restart_pc": null, "request_data": null}
+```
+`pc_id`, `restart_pc` and `request_data` (also accepted as `requestData`)
+are optional. Response `200`
+```json
+{"sdp": "<SDP answer>", "type": "answer", "pc_id": "<peer connection id>"}
+```
+The bot is started in the background when the offer is accepted. `503`
+with `{"detail": "Missing env vars: ..."}` (names only) if
+`ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` or `GEMINI_API_KEY` is not set.
+
+Request `PATCH /api/offer` (trickle ICE)
+```json
+{"pc_id": "<id>", "candidates": [{"candidate": "<sdp line>", "sdp_mid": "0", "sdp_mline_index": 0}]}
+```
+Response `200` `{"status": "success"}`; `404` if the `pc_id` is unknown.
+
+`GET /health` -> `{"status": "ok" | "degraded", "missing_env": [<names>]}`.
+CORS origins from `VOICE_CORS_ORIGINS` (default `http://localhost:5173`,
+`http://127.0.0.1:5173`, `http://localhost`, `http://localhost:80`).
+Voice also reads `VOICE_PORT` (default 7860). The Gemini key is read from
+`GEMINI_API_KEY` (same variable as the backend).
+
+### 5.6 Behaviour details not spelled out above
+
+- Idle: `user_idle_timeout=20`. First idle: agent says "Are you still
+  there?". If another 20 s pass after that, it says goodbye and ends the
+  call (about 40 s total). Any caller speech resets the counter.
+- Max length `VOICE_MAX_CALL_SECONDS`: goodbye, `call_state ended`,
+  `EndFrame`.
+- Every call: `POST /voice/calls` at `on_client_ready`; `PATCH
+  /voice/calls/{id}` once when the pipeline finishes (also on hangup).
+  Failures of the call log never stop the call.
+- `tool_started` is also sent when a tool refuses (for example `book_appointment`
+  before the phone is confirmed), because the contract says it is sent
+  "before any backend call" for every call.
+- Extra tool texts **[added]**: `check_doctor_availability` with a bad
+  `date` returns `That date is not valid. Ask the caller for the day again.`
+  with no backend call.
+- Policy source names are made speakable in code from the cited
+  `document` and `pages`: `visitor_policy.pdf` + `p. 3` becomes
+  `Visitor Policy, page 3`. Citation tags like `[S1]` are removed from the
+  answer text. "Not found" is detected from the backend text
+  `The answer was not found in the provided hospital documentation.` or an
+  empty source list.

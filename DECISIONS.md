@@ -185,3 +185,18 @@ This document tracks key architectural decisions, rationale, and documented trad
 
 
 
+
+---
+
+## Decision 017: Phase 9: Voice Desk
+
+- **Voice service:** a separate service in `voice/` with its own pinned venv (pipecat-ai 1.17.0), so Pipecat's fast-changing dependencies cannot disturb the pinned backend. Its API was read from the installed source: `settings=` instead of `InputParams`, `PipelineWorker` and `WorkerRunner` instead of the deprecated names.
+- **Double booking:** prevented at two levels: a `SELECT ... FOR UPDATE` row lock on the slot, plus a partial unique index on `appointments(slot_id) WHERE status='booked'`. The index catches any race, and its `IntegrityError` becomes HTTP 409.
+- **Phone confirmation in code:** `book_appointment` and `cancel_appointment` refuse with no backend call until `confirmed_phone` is set, so the LLM cannot skip it. The phone only travels in JSON bodies (lookup is `POST /appointments/lookup`), so it never appears in a URL or access log.
+- **Dates formatted in code:** weekday and spoken time (Asia/Kolkata) come from `timefmt.py`. The LLM repeats the ready-made string and never works out a date.
+- **Service token:** write endpoints read `VOICE_SERVICE_TOKEN` from the environment and compare it in constant time. If it is not configured, every service endpoint returns 401.
+- **Privacy of stored data:** phone numbers are stored as 10 digits and every response returns only the masked form (`******2345`). 422 bodies are sanitized so they never echo a phone. Book and cancel add a metadata-only `audit_log` row in the same transaction (`pii_items_masked=1`, no phone, no text).
+- **Seed:** inserts only missing future slots (`ON CONFLICT DO NOTHING`) and pre-books only the slots it just created, so re-running it can never change a slot that has an appointment.
+- **Call rules without audio:** idle (20 s prompt, then end), max call length, the call log and the outcome rule live in `CallController` and `CallSession`, so they are unit-tested without Pipecat, audio or real APIs. The call log stores metadata only (turns, tool counts, outcome, average TTFB); the text eval and logs never keep transcripts or phone numbers.
+- **Frontend:** `@pipecat-ai/client-js` 1.18.0 and `@pipecat-ai/small-webrtc-transport` 1.11.4 are pinned exactly. All call-message parsing is in `parseMessages.js`. Transcripts come only from `onUserInput` and `onBotOutput` (RTVI `user-input` and `bot-output`), taking sentence-level `spoken_status: "new"` bot messages only, so no line can appear twice. The transcript lives in React state only and the tables show `phone_masked` only.
+- **Frontend dev tools and shell:** the dev-only mock call feeds the same parser as a real call and is dropped from production builds (dynamic import behind `import.meta.env.DEV`). Ring and end tones are Web Audio oscillators, with no audio files. Below 768px the sidebar is hidden and opened from a top bar; desktop is unchanged.

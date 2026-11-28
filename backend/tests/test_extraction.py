@@ -458,7 +458,11 @@ def test_audit_log_never_contains_document_text(db: Session):
 
     # Inspect all records to ensure strictly metadata values
     for row in rows:
-        assert row.endpoint in {"/ask", "/ingest", "/extract", "/validate"}
+        # Phase 9 appointment writes are audited too (metadata only, no phone).
+        assert row.endpoint in {
+            "/ask", "/ingest", "/extract", "/validate",
+            "/appointments", "/appointments/cancel",
+        }
         assert isinstance(row.pii_items_masked, int)
         assert isinstance(row.latency_ms, float)
         assert row.status in {"success", "error"}

@@ -251,3 +251,7 @@ class EvalResult(Base):
 
     # Relationships
     eval_run: Mapped[EvalRun] = relationship("EvalRun", back_populates="results")
+
+
+# Register Phase 9 tables on Base.metadata so init_db create_all picks them up.
+import backend.app.appointments.models  # noqa: E402,F401

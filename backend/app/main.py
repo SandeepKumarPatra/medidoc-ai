@@ -311,6 +311,10 @@ app = FastAPI(
 )
 
 # Enable CORS for frontend
+from backend.app.appointments.router import router as appointments_router  # noqa: E402
+
+app.include_router(appointments_router)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
